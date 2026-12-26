@@ -1,0 +1,16 @@
+{
+  "name": "Beau cul",
+  "short_name": "Beau cul",
+  "id": "beaucul",
+  "start_url": "beaucul.html",
+  "scope": "beaucul",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbf4ea",
+  "theme_color": "#fbf4ea",
+  "icons": [
+    { "src": "beaucul-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "beaucul-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "beaucul-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
