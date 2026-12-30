@@ -391,7 +391,7 @@ function throwDart(st, d) {
   const g = gameOf(st), p = st.s[cur(st)], dd = {n:d.n, r:d.r, x:d.x, y:d.y, v:val(d), p:0, k:'', s:''};
   st.darts.push(dd);
   const tp = st.tp[cur(st)][member(st)];
-  tp.d++; tp.v += dd.v;
+  if (!st.pick) { tp.d++; tp.v += dd.v; }
   g.hit(st, p, dd, tp);
   if (!st.over && st.darts.length >= nd(st)) st.done = true;
   return true;
@@ -400,8 +400,8 @@ function closeTurn(st) {
   if (st.closed) return;
   st.closed = true;
   const i = cur(st), g = gameOf(st), tp = st.tp[i][member(st)], v = sum(st.darts.map(d => d.v));
-  tp.t++; tp.best = Math.max(tp.best, v);
-  if (v === 180) tp.t180++; else if (v >= 140) tp.t140++; else if (v >= 100) tp.t100++;
+  if (!st.pick) { tp.t++; tp.best = Math.max(tp.best, v); }
+  if (st.pick) { /* tour de choix */ } else if (v === 180) tp.t180++; else if (v >= 140) tp.t140++; else if (v >= 100) tp.t100++;
   st.hist[i].push({r:st.round, v:st.cell != null ? st.cell : g.cell ? g.cell(st, st.s[i]) : sum(st.darts.map(d => d.p)), d:st.darts.map(label)});
 }
 function endTurn(st) {
@@ -854,12 +854,13 @@ const pickNumbers = {
   },
   hit(st, p, d) {
     if (d.r === 'm' || d.n === 25 || st.s.some(q => q.num === d.n)) {
-      st.darts = []; st.note = {t:d.r === 'm' || d.n === 25 ? 'Pas de numéro touché, relance' : 'Le ' + d.n + ' est déjà pris, relance', k:'bad'};
+      const free = st.o.num === 'choix';
+      st.darts = []; st.note = {t:d.r === 'm' || d.n === 25 ? (free ? 'Touche une case numérotée' : 'Pas de numéro touché, relance') : 'Le ' + d.n + ' est déjà pris, ' + (free ? 'choisis-en un autre' : 'relance'), k:'bad'};
       return;
     }
     p.num = d.n; d.k = 'ok'; d.s = 'à toi'; st.cell = 'n° ' + d.n; st.note = {t:'Ton numéro : le ' + d.n, k:'ok', v:'Numéro ' + d.n};
   },
-  goal:() => ({t:'Lance une fléchette de ta mauvaise main', u:'Le numéro touché sera le tien', hl:[]})
+  goal:st => st.o.num === 'choix' ? {t:'Choisis ton numéro sur la cible', u:'Touche la case que tu veux garder', hl:[]} : {t:'Lance une fléchette de ta mauvaise main', u:'Le numéro touché sera le tien', hl:[]}
 };
 race('football', {
   name:'Football américain', tag:'Traverse le terrain d’un double à l’autre.', pic:['d20', 's20', 'b', 's3', 'd3'], split:true,
@@ -884,7 +885,7 @@ race('football', {
   },
   main(st, i) { const q = this.seq(st, i), p = st.s[i]; return p.num ? (p.i >= q.length ? 'Essai' : this.short(q[p.i])) : '–'; },
   goal(st) {
-    if (st.pick) return pickNumbers.goal();
+    if (st.pick) return pickNumbers.goal(st);
     const q = this.seq(st, cur(st)), i = st.s[cur(st)].i;
     return {t:'Touche ' + keyName(q[i]), u:i + 1 < q.length ? 'Ensuite : ' + keyName(q[i + 1]) : 'Et c’est l’essai', hl:[q[i]], dim:true};
   },
@@ -918,16 +919,27 @@ add('foxhunt', {
 add('killer', {
   name:'Killer', cat:'classiques', n:[2, 8], tag:'Deviens tueur, puis fais tomber les autres.', pic:['D*'],
   opts:[optLives([3, 5, 7], 3),
-    {k:'z', l:'Zone', c:[['d', 'Doubles'], ['t', 'Triples'], ['a', 'Toute la case']], d:'d', h:'Toute la case : simple 1 vie, double 2, triple 3. Plus facile pour débuter.'}, pickNumbers.opt],
+    {k:'z', l:'Zone', c:[['d', 'Doubles'], ['t', 'Triples'], ['a', 'Toute la case']], d:'d', h:'Toute la case : simple 1 vie, double 2, triple 3. Plus facile pour débuter.'},
+    {k:'arm', l:'Devenir tueur', c:[['z', 'Toucher sa zone'], ['p', 'Double ou 5 points']], d:'z', h:'Double ou 5 points : sur ton numéro, un double te rend tueur tout de suite. Sinon, cumule 5 points avec des simples (1) et des triples (3).'},
+    {...pickNumbers.opt, c:[['sort', 'Tirage au sort'], ['choix', 'Au choix'], ['main', 'Lancer']], h:'Au choix : chacun son tour, touche le numéro que tu veux. ' + pickNumbers.opt.h}],
   rules:{but:'Rester le dernier en vie.',
-    tour:['Chacun a son numéro. Touche d’abord ta propre zone pour devenir tueur.', 'Une fois tueur, touche la zone d’un adversaire pour lui prendre une vie.', 'Attention : un tueur qui touche sa propre zone perd une vie.'],
+    tour:['Chacun a son numéro. Touche d’abord ta propre zone pour devenir tueur.', 'Une fois tueur, touche la zone d’un adversaire pour lui prendre une vie.', 'Attention : un tueur qui touche sa propre zone perd une vie.', 'Variante « Double ou 5 points » : sur ton numéro, un simple vaut 1 point et un triple 3. À 5 points cumulés, ou au premier double, tu deviens tueur.'],
     fin:'Le dernier joueur debout gagne.', truc:'Vise d’abord les tueurs : un joueur qui n’est pas encore armé ne peut rien contre toi.'},
-  side:st => ({lives:st.o.lives, k:false, num:0}),
+  side:st => ({lives:st.o.lives, k:false, num:0, a:0}),
   setup:pickNumbers.setup, nd:st => st.pick ? 1 : 3, newRound(st) { st.pick = false; },
   hit(st, p, d) {
     if (st.pick) return pickNumbers.hit(st, p, d);
     const z = st.o.z, m = d.n === 25 || d.r === 'm' ? 0 : z === 'a' ? MULT[d.r] : d.r === z ? 1 : 0, i = cur(st);
     const j = st.s.findIndex(q => q.num === d.n);
+    if (!p.k && st.o.arm === 'p') {
+      if (j !== i || d.r === 'm') return;
+      const v = d.r === 't' ? 3 : 1, dbl = d.r === 'd';
+      p.a = dbl ? 5 : Math.min(5, p.a + v);
+      st.cell = (st.cell || '') + (dbl ? 'double ' : '+' + v + ' ');
+      if (p.a >= 5) { p.k = true; d.k = 'top'; d.s = 'tueur'; st.note = {t:'Tu deviens tueur', k:'top', v:'Tueur !'}; }
+      else { d.k = 'ok'; d.s = '+' + pl(v, 'point'); }
+      return;
+    }
     if (!m || j < 0) return;
     if (!p.k) {
       if (j === i) { p.k = true; d.k = 'top'; d.s = 'tueur'; st.note = {t:'Tu deviens tueur', k:'top', v:'Tueur !'}; }
@@ -943,11 +955,13 @@ add('killer', {
   },
   cell:() => '–',
   key:lifeKey, lives:livesOf,
-  main:(st, i) => st.s[i].num ? String(st.s[i].num) : '–', sub:(st, i) => st.s[i].out ? 'hors jeu' : st.s[i].k ? 'tueur' : 'pas armé',
+  main:(st, i) => st.s[i].num ? String(st.s[i].num) : '–', sub:(st, i) => st.s[i].out ? 'hors jeu' : st.s[i].k ? 'tueur' : st.o.arm === 'p' ? st.s[i].a + ' / 5 points' : 'pas armé',
+  prog:(st, i) => st.o.arm === 'p' && !st.s[i].k ? st.s[i].a / 5 : 0,
   zone:(st, n) => (st.o.z === 'a' ? '' : st.o.z) + n,
   goal(st) {
-    if (st.pick) return pickNumbers.goal();
+    if (st.pick) return pickNumbers.goal(st);
     const i = cur(st), p = st.s[i];
+    if (!p.k && st.o.arm === 'p') return {t:'Un double ' + p.num + ', ou encore ' + pl(5 - p.a, 'point'), u:'Simple 1 point, triple 3', hl:['s', 't', 'd'].map(k => k + p.num), dim:true};
     if (!p.k) return {t:'Touche ' + keyName(this.zone(st, p.num)) + ' pour devenir tueur', hl:[this.zone(st, p.num)], dim:true};
     const o = alive(st).filter(j => j !== i);
     return {t:'Vise ' + o.map(j => keyName(this.zone(st, st.s[j].num)).replace(/^le /, '')).slice(0, 4).join(', '), u:'Évite ta zone, le ' + p.num, hl:o.map(j => this.zone(st, st.s[j].num)), dim:true};
@@ -956,7 +970,7 @@ add('killer', {
   aim(st) {
     const i = cur(st), p = st.s[i];
     if (st.pick) return pickNumbers.aim(st);
-    if (!p.k) return aimKey(this.zone(st, p.num));
+    if (!p.k) return st.o.arm === 'p' ? {n:p.num, r:'d'} : aimKey(this.zone(st, p.num));
     const o = alive(st).filter(j => j !== i).sort((a, b) => (st.s[b].k - st.s[a].k) || st.s[b].lives - st.s[a].lives);
     return aimKey(this.zone(st, st.s[o[0]].num));
   }
@@ -1852,7 +1866,7 @@ function paint(anim) {
   if ($('#ov')) {
     const hl = go.hl || [];
     $('#ov').innerHTML = (go.dim && hl.length ? `<path d="${disc(DRAW.d1)}${hl.map(segPath).join('')}" fill="#04100bb8" fill-rule="evenodd"/>` : '') + hl.map(k => `<path class="hl" d="${segPath(k)}"/>`).join('');
-    const tk = g.tokens && !st.pick ? g.tokens(st) : [], seen = {};
+    const tk = g.tokens ? g.tokens(st) : [], seen = {};
     $('#tk').innerHTML = tk.map(t => { const k = seen[t.n] = (seen[t.n] || 0) + 1, same = tk.filter(x => x.n === t.n).length, a = (ORDER.indexOf(t.n) * 18 + (k - (same + 1) / 2) * 6) * Math.PI / 180, x = Math.sin(a) * 222, y = -Math.cos(a) * 222, f = G.cfg.sides[t.i].fl; return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(.62) translate(-20 -20)" opacity="${t.off ? .3 : 1}"><path d="${FSHAPE}" fill="${FCOL[f.c]}" stroke="${t.i === i ? '#ffd76a' : '#0a0705'}" stroke-width="${t.i === i ? 5 : 3}"/><path d="M20 1v38" stroke="#0007" stroke-width="2"/></g>`; }).join('');
     $('#dk').innerHTML = st.darts.map((d, k) => {
       let x = d.x, y = d.y;
@@ -1863,12 +1877,12 @@ function paint(anim) {
   /* Fléchettes du tour */
   const k = nd(st), hide = NOTOT.includes(st.g), t = totalOf(st);
   $('#slots').style.setProperty('--k', k);
-  $('#slots').innerHTML = Array.from({length:k}, (_, q) => { const d = st.darts[q]; return d ? `<div class="slot ${d.k}"><b>${label(d)}</b>${d.s !== '' ? `<span>${esc(d.s)}</span>` : ''}</div>` : `<div class="slot ${q === st.darts.length && !st.done ? 'next' : ''}">${q === st.darts.length && !st.done ? IC.dart : ''}</div>`; }).join('') + `<div class="slot tot"><b>${hide ? st.turns[i] + 1 : t}</b><span>${hide ? 'tour' : g.mode === 'cut' ? 'donnés' : 'ce tour'}</span></div>`;
+  $('#slots').innerHTML = Array.from({length:k}, (_, q) => { const d = st.darts[q]; return d ? `<div class="slot ${d.k}"><b>${label(d)}</b>${d.s !== '' ? `<span>${esc(d.s)}</span>` : ''}</div>` : `<div class="slot ${q === st.darts.length && !st.done ? 'next' : ''}">${q === st.darts.length && !st.done ? IC.dart : ''}</div>`; }).join('') + `<div class="slot tot"><b>${hide ? st.round || '' : t}</b><span>${hide ? (st.round ? 'tour' : '') : g.mode === 'cut' ? 'donnés' : 'ce tour'}</span></div>`;
   /* Boutons */
   const canUndo = G.ev.length && hasHuman(G.cfg), stop = !st.done && g.stop && g.stop(st), auto = SET.auto && st.done && !bot && !st.over;
-  const lab = st.over ? 'Voir le résultat' : bot ? (G.remote ? 'Reprendre la main ici' : 'Accélérer') : st.done ? (nx.over ? 'Voir le résultat' : solo ? 'Tour suivant' : 'Au tour ' + de(nn)) : stop ? g.stopLabel : st.darts.length ? 'Finir le tour' : 'Tout raté';
+  const lab = st.over ? 'Voir le résultat' : bot ? (G.remote ? 'Reprendre la main ici' : 'Accélérer') : st.done ? (nx.over ? 'Voir le résultat' : solo ? 'Tour suivant' : 'Au tour ' + de(nn)) : stop ? g.stopLabel : st.pick ? 'Suivant' : st.darts.length ? 'Finir le tour' : 'Tout raté';
   const small = !bot && !st.done && !stop && !st.over && st.darts.length ? `<small style="font-weight:400;font-size:14px;display:block">${left > 1 ? left + ' ratés' : '1 raté'}</small>` : '';
-  $('#acts').innerHTML = `<button class="btn" data-a="undo" ${canUndo ? '' : 'disabled'} aria-label="Annuler le dernier lancer">${IC.undo}<span>Annuler</span></button><button class="btn" data-a="miss" ${bot || st.done ? 'disabled' : ''}>Raté</button><button class="btn go ${st.done || st.over ? 'brass ready' : ''}" data-a="next" ${st.pick && !st.done && !bot ? 'disabled' : ''}><span>${esc(lab)}${small}</span>${auto && !reduced ? '<i style="animation-duration:1.9s;opacity:.35"></i>' : ''}</button>`;
+  $('#acts').innerHTML = `<button class="btn" data-a="undo" ${canUndo ? '' : 'disabled'} aria-label="Annuler le dernier lancer">${IC.undo}<span>Annuler</span></button><button class="btn" data-a="miss" ${bot || st.done || (st.pick && st.o.num === 'choix') ? 'disabled' : ''}>Raté</button><button class="btn go ${st.done || st.over ? 'brass ready' : ''}" data-a="next" ${st.pick && !st.done && !bot ? 'disabled' : ''}><span>${esc(lab)}${small}</span>${auto && !reduced ? '<i style="animation-duration:1.9s;opacity:.35"></i>' : ''}</button>`;
 }
 function toast(n) {
   const el = $('#arena'); if (!el || !n) return;
